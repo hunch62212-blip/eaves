@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Eaves: a free shelf for the top of your Mac</title>
+<meta name="description" content="Music, files, clipboard, timer, notes and more, tucked under the top edge of your Mac screen. Free and open source.">
+<link rel="icon" href="img/icon.png">
+<style>
+:root{--bg:#141019;--card:#1e1826;--text:#f6efe9;--dim:#aea2b5;--accent:#f2a65a}
+*{box-sizing:border-box;margin:0}
+body{background:var(--bg);color:var(--text);font:16px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+main{max-width:920px;margin:0 auto;padding:0 16px}
+header{text-align:center;padding:72px 0 32px;background:radial-gradient(60% 60% at 50% 0,#5a2a4e 0,transparent 100%)}
+header img{width:88px;height:88px}
+h1{font-size:clamp(34px,7vw,58px);line-height:1.1;letter-spacing:-.02em;margin:12px auto;max-width:14em}
+h2{font-size:28px;margin:64px 0 20px;text-align:center}
+h3{font-size:17px}
+p{color:var(--dim)}
+a{color:var(--accent)}
+.btn{display:inline-block;background:var(--accent);color:#1b1016;font-weight:700;text-decoration:none;padding:14px 30px;border-radius:99px;margin:24px 0 8px}
+.small{font-size:13px}
+.demo{margin:8px auto 0;max-width:620px}
+.demo img{display:block;width:100%;height:auto}
+.tabs{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;margin-top:16px}
+.tabs button{background:var(--card);color:var(--text);border:0;border-radius:99px;padding:8px 14px;font:inherit;font-size:14px;cursor:pointer}
+.tabs button[aria-pressed=true]{background:var(--accent);color:#1b1016;font-weight:700}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:12px}
+.grid div,ol{background:var(--card);border-radius:16px;padding:18px}
+ol{padding-left:40px}
+li{margin:6px 0}
+code{background:#0006;padding:2px 6px;border-radius:6px;font-size:13px;overflow-wrap:anywhere}
+footer{text-align:center;padding:56px 0 40px;font-size:13px;color:var(--dim)}
+</style>
+</head>
+<body>
+<header>
+<main>
+<img src="img/icon.png" alt="Eaves icon">
+<h1>Your handy things, tucked under the eaves.</h1>
+<p>Move your mouse to the top of the screen. Music, files, clipboard, timer and notes drop down. Move away and they're gone.</p>
+<a class="btn" href="https://github.com/hunch62212-blip/eaves/releases/latest/download/Eaves.dmg">Download for Mac</a>
+<p class="small">Free. macOS 14 or newer. Apple silicon and Intel. No account.</p>
+</main>
+</header>
+<main>
+<div class="demo"><img id="shot" src="img/home.png" width="1240" height="496" alt="Eaves open on the Home tab, shown with sample data"></div>
+<div class="tabs" id="tabs"></div>
+<p class="small" style="text-align:center">Screens show made-up sample data.</p>
+
+<h2>What's inside</h2>
+<div class="grid">
+<div><h3>Music</h3><p>Play, pause and skip in Apple Music or Spotify.</p></div>
+<div><h3>File shelf</h3><p>Drag files up to park them, drag them out later, or AirDrop them.</p></div>
+<div><h3>Clipboard</h3><p>Your last 40 copied texts, with pins. Items marked private by password managers are skipped.</p></div>
+<div><h3>Focus timer</h3><p>5 to 50 minute timers, plus a switch that keeps your screen awake.</p></div>
+<div><h3>Notes</h3><p>One scratch pad that saves as you type.</p></div>
+<div><h3>App launcher</h3><p>Pin the apps you open all day.</p></div>
+<div><h3>Agenda</h3><p>The next seven days of events, and your reminders.</p></div>
+<div><h3>Mirror and mic</h3><p>Check your camera before a call. Mute the mic (some mics don't allow it).</p></div>
+<div><h3>Claude Code usage</h3><p>Token counts for the last 5 hours, today and 7 days, read from logs on your Mac.</p></div>
+<div><h3>Little extras</h3><p>Battery, CPU and memory, a volume slider and a color picker.</p></div>
+<div><h3>Any Mac</h3><p>Hugs the notch if you have one. Floats as a small pill if you don't.</p></div>
+<div><h3>Private</h3><p>No tracking. The only download it makes is Spotify album art.</p></div>
+</div>
+
+<h2>Install</h2>
+<ol>
+<li>Open <b>Eaves.dmg</b> and drag Eaves into Applications.</li>
+<li>Open Eaves. macOS will block it, because this free app is not registered with Apple.</li>
+<li>Go to <b>System Settings → Privacy &amp; Security</b>, scroll down and click <b>Open Anyway</b>.</li>
+<li>Move your mouse to the top middle of the screen, or press <code>⌃⌥E</code>.</li>
+</ol>
+<p class="small" style="margin-top:12px">macOS asks before Eaves can use your music app, camera, calendar or reminders. Saying no only switches off that part. The menu bar icon has Launch at Login and Quit.</p>
+</main>
+<footer>Eaves is open source: <a href="https://github.com/hunch62212-blip/eaves">see the code</a>.</footer>
+<script>
+const names={home:'Home',shelf:'Shelf',clips:'Clipboard',focus:'Focus',notes:'Notes',apps:'Apps',agenda:'Agenda',claude:'Claude'};
+const box=document.getElementById('tabs'),shot=document.getElementById('shot');
+for(const [k,v] of Object.entries(names)){
+  const b=document.createElement('button');b.textContent=v;b.setAttribute('aria-pressed',k==='home');
+  b.onclick=()=>{shot.src='img/'+k+'.png';shot.alt='Eaves '+v+' tab, sample data';
+    for(const o of box.children)o.setAttribute('aria-pressed',o===b)};
+  box.append(b);
+}
+</script>
+</body>
+</html>
