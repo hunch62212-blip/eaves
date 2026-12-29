@@ -62,7 +62,10 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         panel.hasShadow = false
         panel.hidesOnDeactivate = false
         panel.becomesKeyOnlyIfNeeded = true
-        panel.contentView = FirstMouseHost(rootView: Root(ui: ui, store: store))
+        let host = FirstMouseHost(rootView: Root(ui: ui, store: store))
+        host.safeAreaRegions = [] // we pad for the notch ourselves
+        panel.contentView = host
+        NSApp.mainMenu = editMenu()
         place()
         panel.orderFrontRegardless()
 
@@ -77,8 +80,19 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let t = Timer(timeInterval: 0.1, repeats: true) { [weak self] _ in self?.track() }
         RunLoop.main.add(t, forMode: .common)
         registerHotKey()
-        store.onTimerDone = { [weak self] in self?.show(.focus) }
+        store.onTimerDone = { [weak self] in self?.show(.focus); self?.outside = -60 }
         store.start()
+    }
+
+    // a menu nobody sees, so ⌘C ⌘V ⌘X ⌘A ⌘Z work in text fields
+    func editMenu() -> NSMenu {
+        let main = NSMenu(), item = main.addItem(withTitle: "Edit", action: nil, keyEquivalent: ""), edit = NSMenu(title: "Edit")
+        for (title, action, key) in [("Undo", "undo:", "z"), ("Redo", "redo:", "Z"), ("Cut", "cut:", "x"),
+                                     ("Copy", "copy:", "c"), ("Paste", "paste:", "v"), ("Select All", "selectAll:", "a")] {
+            edit.addItem(withTitle: title, action: Selector((action)), keyEquivalent: key)
+        }
+        item.submenu = edit
+        return main
     }
 
     var screen: NSScreen { NSScreen.screens.first { $0.safeAreaInsets.top > 0 } ?? NSScreen.screens[0] }
@@ -137,6 +151,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func hide() {
         ui.open = false
+        if ui.tab == .mirror { ui.tab = .home }
         store.visible = false
         inside = 0
         panel.makeFirstResponder(nil)

@@ -439,7 +439,8 @@ struct ClaudeTab: View {
     @ObservedObject var store: Store
     var body: some View {
         VStack(spacing: 8) {
-            if store.usage.reduce(0, { $0 + $1.replies }) == 0 {
+            if store.usage.isEmpty { Empty(icon: "sparkles", text: "Counting…") }
+            else if store.usage.reduce(0, { $0 + $1.replies }) == 0 {
                 Empty(icon: "sparkles", text: "No Claude Code activity in the last 7 days")
             } else {
                 HStack(spacing: 10) {
@@ -456,6 +457,7 @@ struct ClaudeTab: View {
                 Text("Counted on this Mac from Claude Code's logs. Cache reads not included.").font(.system(size: 11)).foregroundStyle(.secondary)
             }
         }
+        .onAppear { store.scanUsage() }
     }
     func short(_ n: Int) -> String {
         n >= 1_000_000 ? String(format: "%.1fM", Double(n) / 1e6) : n >= 1000 ? "\(n / 1000)k" : "\(n)"

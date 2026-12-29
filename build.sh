@@ -3,7 +3,7 @@
 # Built outside iCloud so file attributes don't break the signature.
 set -e
 cd "$(dirname "$0")"
-VERSION=1.0.0
+VERSION=1.0.1
 OUT="$HOME/Library/Caches/eaves-build"
 APP="$OUT/Eaves.app"
 rm -rf "$OUT"; mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$OUT/icon.iconset" "$OUT/dmg"

@@ -55,6 +55,7 @@ final class Store: ObservableObject {
     private var cpuPrev: (busy: Double, all: Double) = (0, 0)
     private var flashOff: DispatchWorkItem?
     private var scanning = false
+    private var scanned = Date.distantPast
     private var polling = false
     private var oldMicVolume: Float32 = 1
     private let events_ = EKEventStore()
@@ -94,7 +95,7 @@ final class Store: ObservableObject {
 
     func refresh() {
         if demo { return }
-        pollMusic(); stats(); micMuted = readMicMuted(); loadAgenda(ask: false); scanUsage()
+        pollMusic(); stats(); micMuted = readMicMuted(); loadAgenda(ask: false)
         shelf = shelf.filter { FileManager.default.fileExists(atPath: $0.path) }
     }
 
@@ -168,6 +169,7 @@ final class Store: ObservableObject {
             group.enter()
             let art = name == "Spotify" ? "artwork url of current track" : "\"\""
             script("""
+            if application "\(name)" is not running then return ""
             tell application "\(name)"
               if player state is stopped then return ""
               return (name of current track) & linefeed & (artist of current track) & linefeed & (player state as text) & linefeed & \(art)
@@ -202,7 +204,7 @@ final class Store: ObservableObject {
 
     func control(_ cmd: String) {
         guard let app = track?.app else { return }
-        script("tell application \"\(app)\" to \(cmd)") { [weak self] _, _ in self?.pollMusic() }
+        script("if application \"\(app)\" is running then tell application \"\(app)\" to \(cmd)") { [weak self] _, _ in self?.pollMusic() }
     }
 
     // MARK: shelf and launcher
@@ -413,7 +415,8 @@ final class Store: ObservableObject {
     // MARK: Claude Code usage, counted from its local logs
 
     func scanUsage() {
-        if scanning { return }
+        if demo || scanning || Date().timeIntervalSince(scanned) < 180 { return }
+        scanned = Date()
         scanning = true
         DispatchQueue.global(qos: .utility).async { [weak self] in
             let result = Self.countUsage()
