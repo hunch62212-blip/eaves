@@ -7,11 +7,42 @@ import IOKit.pwr_mgt
 
 struct Track: Equatable {
     var app = "", title = "", artist = "", playing = false, artURL = ""
+    var pos = 0.0, length = 0.0, at = Date()
+    /// where the song is now, between two looks at the player
+    func position(_ now: Date) -> Double { min(length, max(0, pos + (playing ? now.timeIntervalSince(at) : 0))) }
 }
 
 struct Usage { var label = ""; var tokens = 0; var replies = 0 }
 
-struct Item: Identifiable { let id = UUID(); let title: String; let detail: String }
+struct Item: Identifiable {
+    let id = UUID(); let title: String; let detail: String
+    var start: Date?, join: URL?, reminder: String?
+}
+
+/// a short message beside the notch
+struct Flash: Equatable { let icon: String, text: String }
+
+struct Speaker: Identifiable { let id: AudioDeviceID; let name: String }
+
+/// The meeting link in an event, wherever the calendar put it. Only known meeting sites, only https.
+func meetingLink(_ texts: [String?]) -> URL? {
+    let sites = ["zoom.us", "meet.google.com", "teams.microsoft.com", "teams.live.com", "webex.com", "facetime.apple.com", "whereby.com"]
+    guard let find = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue) else { return nil }
+    for t in texts.compactMap({ $0 }) {
+        for m in find.matches(in: t, range: NSRange(t.startIndex..., in: t)) {
+            if let u = m.url, u.scheme == "https", let h = u.host?.lowercased(), sites.contains(where: { h == $0 || h.hasSuffix("." + $0) }) { return u }
+        }
+    }
+    return nil
+}
+
+/// What to say when the power changes. nil = nothing worth interrupting for.
+func batteryFlash(_ old: (pct: Int, charging: Bool)?, _ new: (pct: Int, charging: Bool)) -> Flash? {
+    guard let old else { return nil }
+    if new.charging != old.charging { return Flash(icon: new.charging ? "bolt.fill" : "battery.75percent", text: "\(new.pct)%") }
+    if !new.charging, [20, 10, 5].contains(where: { old.pct > $0 && new.pct <= $0 }) { return Flash(icon: "battery.25percent", text: "\(new.pct)%") }
+    return nil
+}
 
 final class Store: ObservableObject {
     let defaults = UserDefaults.standard
@@ -35,7 +66,12 @@ final class Store: ObservableObject {
     @Published var cpu = 0
     @Published var mem = 0
     @Published var volume: Float = 0
-    @Published var volumeFlash = false
+    @Published var flash: Flash?
+    @Published var speakers: [Speaker] = []
+    @Published var speaker: AudioDeviceID = 0
+    @Published var scrub: Double?
+    @Published var clipQuery = ""
+    @Published var soon: Item?
     @Published var micMuted = false
     @Published var micStuck = false
     @Published var events: [Item] = []
@@ -45,7 +81,7 @@ final class Store: ObservableObject {
     @Published var usage: [Usage] = []
     @Published var pickedColor: String?
 
-    var hasLive: Bool { running || volumeFlash || track?.playing == true }
+    var hasLive: Bool { running || flash != nil || soon != nil || track?.playing == true }
 
     private var timers: [Timer] = []
     private var lastChange = NSPasteboard.general.changeCount
@@ -69,6 +105,7 @@ final class Store: ObservableObject {
                 "/System/Applications/System Settings.app"]).map { URL(fileURLWithPath: $0) }
         pins = defaults.stringArray(forKey: "pins") ?? []
         note = defaults.string(forKey: "note") ?? ""
+        if defaults.string(forKey: "sessionDay") == today { sessions = defaults.integer(forKey: "sessions") }
     }
 
     func start() {
@@ -80,11 +117,24 @@ final class Store: ObservableObject {
             guard let s = self, s.visible else { return }
             s.pollMusic(); s.stats()
         }
+        every(5) { [weak self] in self?.readBattery() }
+        every(30) { [weak self] in self?.loadAgenda(ask: false) }
+        readBattery(); loadAgenda(ask: false)
         let c = DistributedNotificationCenter.default()
         for name in ["com.spotify.client.PlaybackStateChanged", "com.apple.Music.playerInfo"] {
             c.addObserver(forName: Notification.Name(name), object: nil, queue: .main) { [weak self] _ in self?.pollMusic() }
         }
         pollMusic()
+    }
+
+    private var today: String { Date().formatted(.iso8601.year().month().day()) }
+
+    func show(_ f: Flash, for seconds: Double = 1.6) {
+        flash = f
+        flashOff?.cancel()
+        let w = DispatchWorkItem { [weak self] in self?.flash = nil }
+        flashOff = w
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: w)
     }
 
     private func every(_ s: Double, _ f: @escaping () -> Void) {
@@ -95,7 +145,7 @@ final class Store: ObservableObject {
 
     func refresh() {
         if demo { return }
-        pollMusic(); stats(); micMuted = readMicMuted(); loadAgenda(ask: false)
+        pollMusic(); stats(); micMuted = readMicMuted(); loadAgenda(ask: false); loadSpeakers()
         shelf = shelf.filter { FileManager.default.fileExists(atPath: $0.path) }
     }
 
@@ -118,7 +168,9 @@ final class Store: ObservableObject {
         if running, let end = endsAt {
             left = max(0, Int(end.timeIntervalSinceNow.rounded(.up)))
             if left == 0 {
-                running = false; sessions += 1; left = total
+                running = false; left = total
+                sessions = (defaults.string(forKey: "sessionDay") == today ? sessions : 0) + 1
+                defaults.set(sessions, forKey: "sessions"); defaults.set(today, forKey: "sessionDay")
                 NSSound(named: "Glass")?.play()
                 onTimerDone()
             }
@@ -127,11 +179,7 @@ final class Store: ObservableObject {
         // volume pop-out
         if let v = readVolume(), abs(v - volume) > 0.005 {
             volume = v
-            volumeFlash = true
-            flashOff?.cancel()
-            let w = DispatchWorkItem { [weak self] in self?.volumeFlash = false }
-            flashOff = w
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.6, execute: w)
+            show(Flash(icon: v == 0 ? "speaker.slash.fill" : "speaker.wave.2.fill", text: "\(Int(v * 100 + 0.5))%"))
         }
     }
 
@@ -168,18 +216,26 @@ final class Store: ObservableObject {
         for name in list {
             group.enter()
             let art = name == "Spotify" ? "artwork url of current track" : "\"\""
+            let ms = name == "Spotify" ? " / 1000" : ""
             script("""
             if application "\(name)" is not running then return ""
             tell application "\(name)"
               if player state is stopped then return ""
-              return (name of current track) & linefeed & (artist of current track) & linefeed & (player state as text) & linefeed & \(art)
+              set p to 0
+              set d to 0
+              try
+                set p to (player position) as integer
+                set d to ((duration of current track)\(ms)) as integer
+              end try
+              return (name of current track) & linefeed & (artist of current track) & linefeed & (player state as text) & linefeed & \(art) & linefeed & p & linefeed & d
             end tell
             """) { out, no in
                 denied = denied || no
                 let l = (out ?? "").components(separatedBy: "\n")
                 if l.count >= 3, !l[0].isEmpty {
                     found.append(Track(app: name, title: l[0], artist: l[1], playing: l[2] == "playing",
-                                       artURL: l.count > 3 ? l[3] : ""))
+                                       artURL: l.count > 3 ? l[3] : "",
+                                       pos: l.count > 4 ? Double(l[4]) ?? 0 : 0, length: l.count > 5 ? Double(l[5]) ?? 0 : 0))
                 }
                 group.leave()
             }
@@ -207,6 +263,11 @@ final class Store: ObservableObject {
         script("if application \"\(app)\" is running then tell application \"\(app)\" to \(cmd)") { [weak self] _, _ in self?.pollMusic() }
     }
 
+    func seek(_ seconds: Double) {
+        track?.pos = seconds; track?.at = Date()
+        control("set player position to \(Int(seconds))")
+    }
+
     // MARK: shelf and launcher
 
     func addToShelf(_ urls: [URL]) {
@@ -216,6 +277,11 @@ final class Store: ObservableObject {
     func removeFromShelf(_ u: URL) { shelf.removeAll { $0 == u }; saveShelf() }
     func clearShelf() { shelf = []; saveShelf() }
     private func saveShelf() { defaults.set(shelf.map(\.path), forKey: "shelf") }
+
+    func copyFiles(_ urls: [URL]) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.writeObjects(urls as [NSURL])
+    }
 
     func airDrop(_ urls: [URL]) {
         NSApp.activate(ignoringOtherApps: true)
@@ -246,6 +312,10 @@ final class Store: ObservableObject {
         if let i = pins.firstIndex(of: s) { pins.remove(at: i) } else { pins.insert(s, at: 0) }
         defaults.set(pins, forKey: "pins")
     }
+    var shownClips: [String] {
+        let all = pins + clips.filter { !pins.contains($0) }, q = clipQuery.trimmingCharacters(in: .whitespaces)
+        return q.isEmpty ? all : all.filter { $0.localizedCaseInsensitiveContains(q) }
+    }
     func clearClips() { clips = [] }
 
     // MARK: timer and keep awake
@@ -273,14 +343,20 @@ final class Store: ObservableObject {
 
     // MARK: system
 
-    func stats() {
+    func readBattery() {
         if let blob = IOPSCopyPowerSourcesInfo()?.takeRetainedValue(),
            let list = IOPSCopyPowerSourcesList(blob)?.takeRetainedValue() as? [CFTypeRef],
            let src = list.first,
            let d = IOPSGetPowerSourceDescription(blob, src)?.takeUnretainedValue() as? [String: Any],
            let pct = d[kIOPSCurrentCapacityKey] as? Int {
-            battery = (pct, d[kIOPSPowerSourceStateKey] as? String == kIOPSACPowerValue)
+            let now = (pct: pct, charging: d[kIOPSPowerSourceStateKey] as? String == kIOPSACPowerValue)
+            if let f = batteryFlash(battery, now) { show(f, for: 3) }
+            if battery?.pct != now.pct || battery?.charging != now.charging { battery = now }
         }
+    }
+
+    func stats() {
+        readBattery()
         var load = host_cpu_load_info()
         var n = mach_msg_type_number_t(MemoryLayout<host_cpu_load_info>.size / MemoryLayout<integer_t>.size)
         let r = withUnsafeMutablePointer(to: &load) {
@@ -338,6 +414,28 @@ final class Store: ObservableObject {
         volume = v
     }
 
+    func loadSpeakers() {
+        var a = address(kAudioHardwarePropertyDevices, kAudioObjectPropertyScopeGlobal), size = UInt32(0)
+        let sys = AudioObjectID(kAudioObjectSystemObject)
+        guard AudioObjectGetPropertyDataSize(sys, &a, 0, nil, &size) == noErr else { return }
+        var ids = [AudioDeviceID](repeating: 0, count: Int(size) / MemoryLayout<AudioDeviceID>.size)
+        guard AudioObjectGetPropertyData(sys, &a, 0, nil, &size, &ids) == noErr else { return }
+        speakers = ids.compactMap { id in
+            var out = address(kAudioDevicePropertyStreams, kAudioDevicePropertyScopeOutput), n = UInt32(0)
+            guard AudioObjectGetPropertyDataSize(id, &out, 0, nil, &n) == noErr, n > 0 else { return nil }
+            var nameAt = address(kAudioObjectPropertyName, kAudioObjectPropertyScopeGlobal), name: Unmanaged<CFString>?
+            var len = UInt32(MemoryLayout<Unmanaged<CFString>?>.size)
+            guard AudioObjectGetPropertyData(id, &nameAt, 0, nil, &len, &name) == noErr, let name else { return nil }
+            return Speaker(id: id, name: name.takeRetainedValue() as String)
+        }
+        speaker = device(kAudioHardwarePropertyDefaultOutputDevice) ?? 0
+    }
+    func use(_ s: Speaker) {
+        set(AudioObjectID(kAudioObjectSystemObject), address(kAudioHardwarePropertyDefaultOutputDevice, kAudioObjectPropertyScopeGlobal), s.id)
+        speaker = device(kAudioHardwarePropertyDefaultOutputDevice) ?? 0
+        volume = readVolume() ?? volume
+    }
+
     func readMicMuted() -> Bool {
         guard let d = device(kAudioHardwarePropertyDefaultInputDevice) else { return false }
         if let m = get(d, address(kAudioDevicePropertyMute, kAudioDevicePropertyScopeInput), UInt32(0)), m == 1 { return true }
@@ -392,13 +490,16 @@ final class Store: ObservableObject {
             let now = Date()
             let p = events_.predicateForEvents(withStart: now, end: now.addingTimeInterval(7 * 86400), calendars: nil)
             events = events_.events(matching: p).sorted { $0.startDate < $1.startDate }.prefix(20).map {
-                Item(title: $0.title ?? "Untitled", detail: $0.startDate.formatted(.dateTime.weekday(.abbreviated).hour().minute()))
+                Item(title: $0.title ?? "Untitled",
+                     detail: $0.isAllDay ? $0.startDate.formatted(.dateTime.weekday(.abbreviated)) : $0.startDate.formatted(.dateTime.weekday(.abbreviated).hour().minute()),
+                     start: $0.isAllDay ? nil : $0.startDate, join: meetingLink([$0.url?.absoluteString, $0.location, $0.notes]))
             }
+            soon = events.first { e in e.start.map { $0 > now && $0.timeIntervalSince(now) <= 600 } ?? false }
         }
         if EKEventStore.authorizationStatus(for: .reminder) == .fullAccess {
             let p = events_.predicateForIncompleteReminders(withDueDateStarting: nil, ending: nil, calendars: nil)
             events_.fetchReminders(matching: p) { [weak self] list in
-                let items = (list ?? []).prefix(30).map { Item(title: $0.title ?? "", detail: "") }
+                let items = (list ?? []).prefix(30).map { Item(title: $0.title ?? "", detail: "", reminder: $0.calendarItemIdentifier) }
                 DispatchQueue.main.async { self?.reminders = items }
             }
         }
@@ -410,6 +511,12 @@ final class Store: ObservableObject {
         let r = EKReminder(eventStore: events_)
         r.title = text; r.calendar = cal
         if (try? events_.save(r, commit: true)) != nil { newReminder = ""; loadAgenda(ask: false) }
+    }
+
+    func finish(_ i: Item) {
+        guard let id = i.reminder, let r = events_.calendarItem(withIdentifier: id) as? EKReminder else { return }
+        r.isCompleted = true
+        if (try? events_.save(r, commit: true)) != nil { reminders.removeAll { $0.id == i.id } }
     }
 
     // MARK: Claude Code usage, counted from its local logs
@@ -456,7 +563,8 @@ final class Store: ObservableObject {
 
     // made-up data for screenshots
     private func loadDemo() {
-        track = Track(app: "Music", title: "Porch Light", artist: "The Sample Band", playing: true)
+        track = Track(app: "Music", title: "Porch Light", artist: "The Sample Band", playing: true, pos: 74, length: 212)
+        speakers = [Speaker(id: 1, name: "MacBook Speakers"), Speaker(id: 2, name: "Headphones")]; speaker = 1
         shelf = ["Brand guide.pdf", "cover.png", "demo.mov", "notes.txt"].map { URL(fileURLWithPath: "/tmp/\($0)") }
         pins = ["hello@example.com"]
         clips = ["https://example.com/launch-checklist", "#F2A65A", "Meet at the library at 4", "npm run build"]
@@ -466,8 +574,8 @@ final class Store: ObservableObject {
             .map { URL(fileURLWithPath: $0) }
         left = 18 * 60 + 42; running = true; sessions = 3
         battery = (84, true); cpu = 12; mem = 61; volume = 0.55
-        events = [Item(title: "Design review", detail: "Tue 3:30 PM"), Item(title: "Study group", detail: "Wed 4:00 PM")]
-        reminders = [Item(title: "Water the plants", detail: ""), Item(title: "Send the invoice", detail: "")]
+        events = [Item(title: "Design review", detail: "Tue 3:30 PM", join: URL(string: "https://meet.google.com/demo")), Item(title: "Study group", detail: "Wed 4:00 PM")]
+        reminders = [Item(title: "Water the plants", detail: "", reminder: "a"), Item(title: "Send the invoice", detail: "", reminder: "b")]
         usage = [Usage(label: "Last 5 hours", tokens: 412_000, replies: 86), Usage(label: "Today", tokens: 1_280_000, replies: 240),
                  Usage(label: "Last 7 days", tokens: 6_900_000, replies: 1310)]
     }

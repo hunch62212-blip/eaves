@@ -16,6 +16,9 @@ final class UI: ObservableObject {
     @Published var tab = Tab.home
     @Published var notch = CGSize(width: 190, height: 32)
     @Published var hasNotch = false
+    @Published var hidden = Set((UserDefaults.standard.stringArray(forKey: "hiddenTabs") ?? []).compactMap(Tab.init)) {
+        didSet { UserDefaults.standard.set(hidden.map(\.rawValue), forKey: "hiddenTabs") }
+    }
 }
 
 enum Tab: String, CaseIterable {
@@ -52,6 +55,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var inside = 0, outside = 0
     var dragCount = NSPasteboard(name: .drag).changeCount
     var hotKey: EventHotKeyRef?
+    var menuOpen = false
 
     func applicationDidFinishLaunching(_ n: Notification) {
         panel = Panel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
@@ -77,6 +81,10 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         NotificationCenter.default.addObserver(self, selector: #selector(place),
             name: NSApplication.didChangeScreenParametersNotification, object: nil)
+        // stay open while a right-click or speaker menu is up
+        for (name, on) in [(NSMenu.didBeginTrackingNotification, true), (NSMenu.didEndTrackingNotification, false)] {
+            NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in self?.menuOpen = on }
+        }
         let t = Timer(timeInterval: 0.1, repeats: true) { [weak self] _ in self?.track() }
         RunLoop.main.add(t, forMode: .common)
         registerHotKey()
@@ -134,7 +142,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
             if !down { dragCount = NSPasteboard(name: .drag).changeCount }
         } else {
             let typing = panel.isKeyWindow && panel.firstResponder is NSTextView
-            outside = zone.contains(mouse) || down || typing || NSColorPanel.shared.isVisible ? 0 : outside + 1
+            outside = zone.contains(mouse) || down || typing || menuOpen || NSColorPanel.shared.isVisible ? 0 : outside + 1
             if outside >= 6 { hide() }
         }
     }
@@ -171,6 +179,12 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         add(menu, "Open Eaves  (⌃⌥E)", #selector(menuToggle))
         let login = add(menu, "Launch at Login", #selector(menuLogin))
         login.state = SMAppService.mainApp.status == .enabled ? .on : .off
+        let tabs = NSMenu()
+        for t in Tab.allCases where t != .home {
+            let i = add(tabs, t.title, #selector(menuTab(_:)))
+            i.representedObject = t.rawValue; i.state = ui.hidden.contains(t) ? .off : .on
+        }
+        menu.addItem(withTitle: "Show Tabs", action: nil, keyEquivalent: "").submenu = tabs
         menu.addItem(.separator())
         add(menu, "Quit Eaves", #selector(menuQuit))
     }
@@ -182,6 +196,10 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc func menuToggle() { toggle() }
+    @objc func menuTab(_ i: NSMenuItem) {
+        guard let t = (i.representedObject as? String).flatMap(Tab.init) else { return }
+        if ui.hidden.remove(t) == nil { ui.hidden.insert(t); if ui.tab == t { ui.tab = .home } }
+    }
     @objc func menuQuit() { NSApp.terminate(nil) }
     @objc func menuLogin() {
         do {
@@ -207,6 +225,7 @@ final class FirstMouseHost<V: View>: NSHostingView<V> {
 }
 
 let app = NSApplication.shared
+if CommandLine.arguments.contains("--check") { runChecks(); exit(0) }
 if let i = CommandLine.arguments.firstIndex(of: "--shots") {
     renderShots(to: CommandLine.arguments[i + 1])
     exit(0)

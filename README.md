@@ -1,6 +1,6 @@
 # Eaves
 
-A free shelf for the top of your Mac screen: music controls, file shelf, clipboard history, focus timer,
+A free shelf for the top of your Mac screen: music controls with scrubbing, sound output switching, battery and meeting alerts, file shelf, clipboard history, focus timer,
 keep awake, notes, app launcher, agenda, camera mirror, mic mute and Claude Code usage.
 
 Download: https://github.com/hunch62212-blip/eaves/releases/latest/download/Eaves.dmg

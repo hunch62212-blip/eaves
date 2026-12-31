@@ -21,13 +21,15 @@ struct Root: View {
         HStack(spacing: 0) {
             if store.hasLive {
                 Group {
-                    if store.volumeFlash { Image(systemName: store.volume == 0 ? "speaker.slash.fill" : "speaker.wave.2.fill") }
+                    if let f = store.flash { Image(systemName: f.icon) }
+                    else if let e = store.soon { Image(systemName: e.join == nil ? "calendar" : "video.fill") }
                     else if store.track?.playing == true { Artwork(image: store.art, size: 18) }
                     else { Image(systemName: "timer") }
                 }.frame(width: 56)
                 Spacer(minLength: 0)
                 Group {
-                    if store.volumeFlash { Text("\(Int(store.volume * 100 + 0.5))%") }
+                    if let f = store.flash { Text(f.text) }
+                    else if let s = store.soon?.start { Text("\(max(1, Int((s.timeIntervalSinceNow / 60).rounded(.up))))m") }
                     else if store.running { Text(clock(store.left)) }
                     else { Image(systemName: "waveform") }
                 }.frame(width: 56)
@@ -42,7 +44,7 @@ struct Root: View {
     var open: some View {
         VStack(spacing: 10) {
             HStack(spacing: 4) {
-                ForEach(Tab.allCases, id: \.self) { t in
+                ForEach(Tab.allCases.filter { !ui.hidden.contains($0) || $0 == ui.tab }, id: \.self) { t in
                     Button { ui.tab = t } label: {
                         HStack(spacing: 5) {
                             Image(systemName: t.icon)
@@ -140,6 +142,23 @@ struct Artwork: View {
     }
 }
 
+struct SongBar: View {
+    @ObservedObject var store: Store
+    let track: Track
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 1)) { now in
+            let at = store.scrub ?? track.position(demo ? track.at : now.date)
+            HStack(spacing: 6) {
+                Text(clock(Int(at)))
+                Slider(value: Binding(get: { at }, set: { store.scrub = $0 }), in: 0...track.length) { editing in
+                    if !editing, let to = store.scrub { store.seek(to); store.scrub = nil }
+                }.controlSize(.mini)
+                Text(clock(Int(track.length)))
+            }.font(.system(size: 10).monospacedDigit()).foregroundStyle(.secondary)
+        }
+    }
+}
+
 struct HomeTab: View {
     @ObservedObject var store: Store
     var body: some View {
@@ -151,11 +170,12 @@ struct HomeTab: View {
                         VStack(alignment: .leading, spacing: 4) {
                             Text(t.title).font(.system(size: 14, weight: .bold)).lineLimit(1)
                             Text(t.artist).font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1)
+                            if t.length > 0 { SongBar(store: store, track: t) }
                             HStack(spacing: 18) {
                                 button("backward.fill") { store.control("previous track") }
                                 button(t.playing ? "pause.fill" : "play.fill") { store.control("playpause") }
                                 button("forward.fill") { store.control("next track") }
-                            }.padding(.top, 8)
+                            }.padding(.top, 4)
                         }
                         Spacer(minLength: 0)
                     }
@@ -174,7 +194,12 @@ struct HomeTab: View {
                         stat("memorychip", "\(store.mem)%")
                     }
                     HStack(spacing: 6) {
-                        Image(systemName: "speaker.wave.2.fill").font(.system(size: 11))
+                        Menu {
+                            ForEach(store.speakers) { s in
+                                Button { store.use(s) } label: { if s.id == store.speaker { Label(s.name, systemImage: "checkmark") } else { Text(s.name) } }
+                            }
+                        } label: { Image(systemName: "speaker.wave.2.fill").font(.system(size: 11)) }
+                            .menuStyle(.borderlessButton).fixedSize().help("Choose where sound plays")
                         Slider(value: Binding(get: { Double(store.volume) }, set: { store.setVolume(Float($0)) }), in: 0...1)
                             .controlSize(.small)
                     }
@@ -218,6 +243,7 @@ struct ShelfTab: View {
                             .contextMenu {
                                 Button("Open") { NSWorkspace.shared.open(u) }
                                 Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([u]) }
+                                Button("Copy") { store.copyFiles([u]) }
                                 Button("AirDrop") { store.airDrop([u]) }
                                 Button("Remove from Shelf") { store.removeFromShelf(u) }
                             }
@@ -227,6 +253,7 @@ struct ShelfTab: View {
                 HStack {
                     Text("Drag out to use · right-click for more").font(.system(size: 11)).foregroundStyle(.secondary)
                     Spacer()
+                    Chip(title: "Copy all", icon: "doc.on.doc") { store.copyFiles(store.shelf) }
                     Chip(title: "AirDrop all", icon: "dot.radiowaves.left.and.right") { store.airDrop(store.shelf) }
                     Chip(title: "Clear", icon: "xmark") { store.clearShelf() }
                 }
@@ -247,9 +274,13 @@ struct ShelfTab: View {
 struct ClipsTab: View {
     @ObservedObject var store: Store
     var body: some View {
-        let list = store.pins + store.clips.filter { !store.pins.contains($0) }
+        let list = store.shownClips
         VStack(spacing: 6) {
-            if list.isEmpty { Empty(icon: "doc.on.clipboard", text: "Text you copy shows up here.\nPassword managers are skipped.") }
+            if !list.isEmpty || !store.clipQuery.isEmpty {
+                TextField("Search what you copied", text: $store.clipQuery).textFieldStyle(.roundedBorder)
+            }
+            if list.isEmpty && !store.clipQuery.isEmpty { Empty(icon: "magnifyingglass", text: "Nothing matches") }
+            else if list.isEmpty { Empty(icon: "doc.on.clipboard", text: "Text you copy shows up here.\nPassword managers are skipped.") }
             else {
                 ScrollView {
                     LazyVStack(spacing: 4) {
@@ -307,7 +338,7 @@ struct FocusTab: View {
                         Chip(title: "∞") { store.keepAwake(0) }
                         if store.awake != nil { Chip(title: "Off") { store.keepAwake(nil) } }
                     }
-                    Text("\(store.sessions) focus sessions finished").font(.system(size: 11)).foregroundStyle(.secondary)
+                    Text(store.sessions == 1 ? "1 focus session today" : "\(store.sessions) focus sessions today").font(.system(size: 11)).foregroundStyle(.secondary)
                 }
             }
         }
@@ -377,7 +408,13 @@ struct AgendaTab: View {
                     VStack(alignment: .leading, spacing: 6) {
                         if items.isEmpty { Text(none).font(.system(size: 12)).foregroundStyle(.secondary) }
                         ForEach(items) { i in
-                            HStack { Text(i.title).lineLimit(1); Spacer(); Text(i.detail).foregroundStyle(.secondary) }.font(.system(size: 12))
+                            HStack {
+                                if i.reminder != nil {
+                                    Button { store.finish(i) } label: { Image(systemName: "circle") }.buttonStyle(.plain).help("Mark as done")
+                                }
+                                Text(i.title).lineLimit(1); Spacer(); Text(i.detail).foregroundStyle(.secondary)
+                                if let u = i.join { Chip(title: "Join", icon: "video.fill", on: true) { NSWorkspace.shared.open(u) } }
+                            }.font(.system(size: 12))
                         }
                     }.frame(maxWidth: .infinity, alignment: .leading)
                 }
