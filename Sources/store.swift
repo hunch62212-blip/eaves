@@ -333,7 +333,7 @@ final class Store: ObservableObject {
         awake = nil; awakeUntil = nil
         guard let m = minutes else { return }
         guard IOPMAssertionCreateWithName(kIOPMAssertionTypePreventUserIdleDisplaySleep as CFString,
-            IOPMAssertionLevel(kIOPMAssertionLevelOn), "Eaves keep awake" as CFString, &awakeID) == kIOReturnSuccess else { return }
+            IOPMAssertionLevel(kIOPMAssertionLevelOn), "DynoNotch keep awake" as CFString, &awakeID) == kIOReturnSuccess else { return }
         if m == 0 { awake = "On until you turn it off" }
         else {
             awakeUntil = Date().addingTimeInterval(Double(m) * 60)

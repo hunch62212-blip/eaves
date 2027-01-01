@@ -181,7 +181,7 @@ struct HomeTab: View {
                     }
                 } else {
                     Empty(icon: "music.note", text: store.musicBlocked
-                          ? "Allow Eaves to control your music in\nSystem Settings → Privacy → Automation"
+                          ? "Allow DynoNotch to control your music in\nSystem Settings → Privacy → Automation"
                           : "Play something in Music or Spotify")
                 }
             }

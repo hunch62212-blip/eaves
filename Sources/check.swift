@@ -1,6 +1,6 @@
 import Foundation
 
-/// `Eaves --check` runs these and exits.
+/// `DynoNotch --check` runs these and exits.
 func runChecks() {
     func ok(_ c: Bool, _ what: String) { if !c { print("FAILED: \(what)"); exit(1) } }
     ok(meetingLink([nil, "Room 4", "Join: https://us02web.zoom.us/j/123?pwd=a thanks"])?.host == "us02web.zoom.us", "finds zoom in notes")

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Eaves: a free shelf for the top of your Mac</title>
+<title>DynoNotch: a free notch app for Mac</title>
 <meta name="description" content="Music, files, clipboard, timer, notes and more, tucked under the top edge of your Mac screen. Free and open source.">
 <link rel="icon" href="img/icon.png">
 <style>
@@ -36,15 +36,15 @@ footer{text-align:center;padding:56px 0 40px;font-size:13px;color:var(--dim)}
 <body>
 <header>
 <main>
-<img src="img/icon.png" alt="Eaves icon">
-<h1>Your handy things, tucked under the eaves.</h1>
+<img src="img/icon.png" alt="DynoNotch icon">
+<h1>DynoNotch: your handy things, right at the notch.</h1>
 <p>Move your mouse to the top of the screen. Music, files, clipboard, timer and notes drop down. Move away and they're gone.</p>
-<a class="btn" href="https://github.com/hunch62212-blip/eaves/releases/latest/download/Eaves.dmg">Download for Mac</a>
+<a class="btn" href="https://github.com/hunch62212-blip/DynoNotch/releases/latest/download/DynoNotch.dmg">Download for Mac</a>
 <p class="small">Free. macOS 14 or newer. Apple silicon and Intel. No account.</p>
 </main>
 </header>
 <main>
-<div class="demo"><img id="shot" src="img/home.png" width="1240" height="496" alt="Eaves open on the Home tab, shown with sample data"></div>
+<div class="demo"><img id="shot" src="img/home.png" width="1240" height="496" alt="DynoNotch open on the Home tab, shown with sample data"></div>
 <div class="tabs" id="tabs"></div>
 <p class="small" style="text-align:center">Screens show made-up sample data.</p>
 
@@ -68,20 +68,20 @@ footer{text-align:center;padding:56px 0 40px;font-size:13px;color:var(--dim)}
 
 <h2>Install</h2>
 <ol>
-<li>Open <b>Eaves.dmg</b> and drag Eaves into Applications.</li>
-<li>Open Eaves. macOS will block it, because this free app is not registered with Apple.</li>
+<li>Open <b>DynoNotch.dmg</b> and drag DynoNotch into Applications.</li>
+<li>Open DynoNotch. macOS will block it, because this free app is not registered with Apple.</li>
 <li>Go to <b>System Settings → Privacy &amp; Security</b>, scroll down and click <b>Open Anyway</b>.</li>
 <li>Move your mouse to the top middle of the screen, or press <code>⌃⌥E</code>.</li>
 </ol>
-<p class="small" style="margin-top:12px">macOS asks before Eaves can use your music app, camera, calendar or reminders. Saying no only switches off that part. The menu bar icon has Launch at Login and Quit.</p>
+<p class="small" style="margin-top:12px">macOS asks before DynoNotch can use your music app, camera, calendar or reminders. Saying no only switches off that part. The menu bar icon has Launch at Login and Quit.</p>
 </main>
-<footer>Eaves is open source: <a href="https://github.com/hunch62212-blip/eaves">see the code</a>.</footer>
+<footer>DynoNotch is open source: <a href="https://github.com/hunch62212-blip/DynoNotch">see the code</a>.</footer>
 <script>
 const names={home:'Home',shelf:'Shelf',clips:'Clipboard',focus:'Focus',notes:'Notes',apps:'Apps',agenda:'Agenda',claude:'Claude'};
 const box=document.getElementById('tabs'),shot=document.getElementById('shot');
 for(const [k,v] of Object.entries(names)){
   const b=document.createElement('button');b.textContent=v;b.setAttribute('aria-pressed',k==='home');
-  b.onclick=()=>{shot.src='img/'+k+'.png';shot.alt='Eaves '+v+' tab, sample data';
+  b.onclick=()=>{shot.src='img/'+k+'.png';shot.alt='DynoNotch '+v+' tab, sample data';
     for(const o of box.children)o.setAttribute('aria-pressed',o===b)};
   box.append(b);
 }

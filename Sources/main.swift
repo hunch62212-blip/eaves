@@ -3,7 +3,7 @@ import SwiftUI
 import Carbon.HIToolbox
 import ServiceManagement
 
-let demo = ProcessInfo.processInfo.environment["EAVES_DEMO"] != nil || CommandLine.arguments.contains("--shots")
+let demo = ProcessInfo.processInfo.environment["DYNONOTCH_DEMO"] != nil || CommandLine.arguments.contains("--shots")
 
 final class Panel: NSPanel {
     override var canBecomeKey: Bool { true }
@@ -74,7 +74,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         panel.orderFrontRegardless()
 
         status = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        status.button?.image = NSImage(systemSymbolName: "rectangle.topthird.inset.filled", accessibilityDescription: "Eaves")
+        status.button?.image = NSImage(systemSymbolName: "rectangle.topthird.inset.filled", accessibilityDescription: "DynoNotch")
         let menu = NSMenu()
         menu.delegate = self
         status.menu = menu
@@ -176,7 +176,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
-        add(menu, "Open Eaves  (⌃⌥E)", #selector(menuToggle))
+        add(menu, "Open DynoNotch  (⌃⌥E)", #selector(menuToggle))
         let login = add(menu, "Launch at Login", #selector(menuLogin))
         login.state = SMAppService.mainApp.status == .enabled ? .on : .off
         let tabs = NSMenu()
@@ -186,7 +186,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         menu.addItem(withTitle: "Show Tabs", action: nil, keyEquivalent: "").submenu = tabs
         menu.addItem(.separator())
-        add(menu, "Quit Eaves", #selector(menuQuit))
+        add(menu, "Quit DynoNotch", #selector(menuQuit))
     }
 
     @discardableResult func add(_ m: NSMenu, _ title: String, _ a: Selector) -> NSMenuItem {
